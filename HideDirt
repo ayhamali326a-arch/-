@@ -1,0 +1,116 @@
+-- =====================================================================
+-- Hide Dirt Script + Welcome UI (9 Seconds)
+-- =====================================================================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
+local player = Players.LocalPlayer
+
+-- دالة إنشاء واجهة الشعار (تختفي تلقائياً بعد 9 ثوانٍ)
+local function createWelcomeGUI()
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "GhazwanWelcomeUI"
+    screenGui.ResetOnSpawn = false
+    
+    local success = pcall(function()
+        screenGui.Parent = CoreGui
+    end)
+    if not success then
+        screenGui.Parent = player:WaitForChild("PlayerGui")
+    end
+
+    local mainFrame = Instance.new("Frame")
+    mainFrame.Size = UDim2.new(0, 350, 0, 70) 
+    mainFrame.Position = UDim2.new(0.5, 0, 0.15, 0) 
+    mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+    mainFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    mainFrame.BorderSizePixel = 0
+    mainFrame.Parent = screenGui
+
+    local uiCorner = Instance.new("UICorner")
+    uiCorner.CornerRadius = UDim.new(0, 8)
+    uiCorner.Parent = mainFrame
+
+    local uiStroke = Instance.new("UIStroke")
+    uiStroke.Thickness = 3
+    uiStroke.Color = Color3.fromRGB(255, 255, 255)
+    uiStroke.Parent = mainFrame
+
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new{
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 0, 0)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 0, 0))
+    }
+    gradient.Parent = uiStroke
+
+    -- تأثير حركة الحواف للشعار
+    RunService.RenderStepped:Connect(function()
+        gradient.Rotation = (gradient.Rotation + 3) % 360
+    end)
+
+    local textLabel = Instance.new("TextLabel")
+    textLabel.Size = UDim2.new(1, -10, 1, -10)
+    textLabel.Position = UDim2.new(0.5, 0, 0.5, 0)
+    textLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+    textLabel.BackgroundTransparency = 1
+    textLabel.Text = "Welcome, Please do not use secondary scripts\nIf you have any questions, please feel free to ask the editor.\nTelegram: @tw_x2"
+    textLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    textLabel.Font = Enum.Font.GothamBold
+    textLabel.TextSize = 12
+    textLabel.TextWrapped = true
+    textLabel.Parent = mainFrame
+    
+    -- إخفاء الشعار بعد 9 ثواني تماماً
+    task.delay(9, function()
+        if mainFrame then
+            mainFrame:Destroy()
+        end
+    end)
+end
+
+-- تشغيل الشعار عند بداية السكربت
+createWelcomeGUI()
+
+-- =====================================================================
+-- نظام إخفاء الـ Dirt الأساسي الخاص بك
+-- =====================================================================
+local dirtsFolder = game.Workspace:WaitForChild("Dirts")
+
+-- دالة لتطبيق الإخفاء على أي عنصر يتم تمريره إليها
+local function enforceGhostMode(obj)
+    -- 1. التعامل مع المجسمات (سواء كانت عادية أو معقدة بسبب الحفر)
+    if obj:IsA("BasePart") then
+        obj.Transparency = 1
+        obj.CanCollide = false
+        
+        -- منع اللعبة من التعديل عليها
+        obj:GetPropertyChangedSignal("Transparency"):Connect(function()
+            if obj.Transparency ~= 1 then obj.Transparency = 1 end
+        end)
+        obj:GetPropertyChangedSignal("CanCollide"):Connect(function()
+            if obj.CanCollide == true then obj.CanCollide = false end
+        end)
+    end
+    
+    -- 2. التعامل مع الأنسجة والملصقات التي تظهر عند الحفر وتمنع اختفاء الكتلة
+    if obj:IsA("Texture") or obj:IsA("Decal") then
+        obj.Transparency = 1
+        
+        obj:GetPropertyChangedSignal("Transparency"):Connect(function()
+            if obj.Transparency ~= 1 then obj.Transparency = 1 end
+        end)
+    end
+end
+
+-- تطبيق التعديل على كل شيء موجود حالياً في المجلد
+for _, descendant in pairs(dirtsFolder:GetDescendants()) do
+    enforceGhostMode(descendant)
+end
+
+-- تطبيق التعديل تلقائياً على أي شيء يتم إضافته أو تغييره (مثل الكتل المحفورة حديثاً)
+dirtsFolder.DescendantAdded:Connect(function(descendant)
+    enforceGhostMode(descendant)
+end)
+
+--اخفاء الطين
