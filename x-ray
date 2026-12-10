@@ -1,0 +1,156 @@
+--// Tunnel Detector (Toggle Edition)
+local CoreGui = game:GetService("CoreGui")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local players = game:GetService("Players")
+local workspace = game:GetService("Workspace")
+
+local LocalPlayer = players.LocalPlayer
+
+--// تنظيف الواجهة
+if CoreGui:FindFirstChild("Xray_jazwan27_UI") then
+    CoreGui.Xray_jazwan27_UI:Destroy()
+end
+
+local ScreenGui = Instance.new("ScreenGui", CoreGui)
+ScreenGui.Name = "Xray_jazwan27_UI"
+ScreenGui.IgnoreGuiInset = true
+
+-- ==========================================
+-- 1. الشعار الترحيبي (نفس الحجم، الكلام، الموقع والألوان)
+-- ==========================================
+local Watermark = Instance.new("Frame")
+Watermark.Name = "Watermark"
+Watermark.Parent = ScreenGui
+Watermark.Size = UDim2.new(0, 350, 0, 70)
+Watermark.Position = UDim2.new(0.5, -175, 0, 60) 
+Watermark.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+Watermark.BackgroundTransparency = 0
+Watermark.BorderSizePixel = 0
+
+local WatermarkCorner = Instance.new("UICorner", Watermark)
+WatermarkCorner.CornerRadius = UDim.new(0, 8)
+
+local WatermarkStroke = Instance.new("UIStroke", Watermark)
+WatermarkStroke.Thickness = 3
+WatermarkStroke.Color = Color3.fromRGB(255, 255, 255)
+
+local WatermarkGradient = Instance.new("UIGradient", WatermarkStroke)
+WatermarkGradient.Color = ColorSequence.new{
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 0, 0)),
+    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 0, 0))
+}
+
+local WatermarkText = Instance.new("TextLabel", Watermark)
+WatermarkText.Size = UDim2.new(1, -10, 1, -10)
+WatermarkText.Position = UDim2.new(0.5, 0, 0.5, 0)
+WatermarkText.AnchorPoint = Vector2.new(0.5, 0.5)
+WatermarkText.BackgroundTransparency = 1
+WatermarkText.Text = "Welcome, Please do not use secondary scripts\nIf you have any questions, please feel free to ask the editor.\nTelegram: @tw_x2"
+WatermarkText.TextColor3 = Color3.fromRGB(255, 255, 255)
+WatermarkText.Font = Enum.Font.GothamBold
+WatermarkText.TextSize = 12
+WatermarkText.TextWrapped = true
+
+-- إخفاء الشعار بعد 10 ثواني
+task.delay(10, function()
+    if Watermark then Watermark:Destroy() end
+end)
+
+-- ==========================================
+-- 2. زر التشغيل والإغلاق (في الجهة اليسرى، قابل للسحب، بحواف متحركة)
+-- ==========================================
+local XrayToggleBtn = Instance.new("TextButton")
+XrayToggleBtn.Size = UDim2.new(0, 80, 0, 45)
+XrayToggleBtn.Position = UDim2.new(0, 20, 0.5, 0)
+XrayToggleBtn.AnchorPoint = Vector2.new(0, 0.5)
+XrayToggleBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+XrayToggleBtn.Text = "Xray: OFF"
+XrayToggleBtn.TextColor3 = Color3.fromRGB(255, 0, 0)
+XrayToggleBtn.Font = Enum.Font.GothamBold
+XrayToggleBtn.TextSize = 12
+XrayToggleBtn.Parent = ScreenGui
+
+local BtnCorner = Instance.new("UICorner", XrayToggleBtn)
+BtnCorner.CornerRadius = UDim.new(0, 6)
+
+local BtnStroke = Instance.new("UIStroke", XrayToggleBtn)
+BtnStroke.Thickness = 2
+BtnStroke.Color = Color3.fromRGB(255, 255, 255)
+
+local BtnGradient = Instance.new("UIGradient", BtnStroke)
+BtnGradient.Color = ColorSequence.new{
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 0, 0)),
+    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 0, 0))
+}
+
+-- تأثير الحركة للشعار وزر التشغيل
+RunService.RenderStepped:Connect(function()
+    WatermarkGradient.Rotation = (WatermarkGradient.Rotation + 3) % 360
+    BtnGradient.Rotation = (BtnGradient.Rotation + 3) % 360
+end)
+
+-- نظام سحب الزر
+local dragging, dragStart, startPos
+XrayToggleBtn.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = XrayToggleBtn.Position
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if dragging then
+        local delta = input.Position - dragStart
+        XrayToggleBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+    end
+end)
+
+-- ==========================================
+-- منطق الـ Xray المباشر عبر الزر
+-- ==========================================
+local xrayActive = false
+local originalParts = {}
+
+XrayToggleBtn.MouseButton1Click:Connect(function()
+    xrayActive = not xrayActive
+    
+    if xrayActive then
+        XrayToggleBtn.Text = "Xray: ON"
+        XrayToggleBtn.TextColor3 = Color3.fromRGB(0, 255, 0)
+        
+        -- تفعيل الشفافية فقط للبلوكات الأفقية (الأرضية)
+        for _, obj in pairs(workspace:GetDescendants()) do
+            if obj:IsA("BasePart") and not obj:IsDescendantOf(LocalPlayer.Character) and not obj.Parent:FindFirstChild("Humanoid") then
+                if obj.Size.Y < obj.Size.X or obj.Size.Y < obj.Size.Z then
+                    if obj.Transparency < 0.1 then
+                        originalParts[obj] = obj.Transparency
+                        obj.Transparency = 0.7
+                    end
+                end
+            end
+        end
+    else
+        XrayToggleBtn.Text = "Xray: OFF"
+        XrayToggleBtn.TextColor3 = Color3.fromRGB(255, 0, 0)
+        
+        -- إرجاع الحالة الأصلية من الجدول
+        for obj, trans in pairs(originalParts) do
+            if obj and obj.Parent then
+                obj.Transparency = trans
+            end
+        end
+        originalParts = {}
+    end
+end)
+
+--xray
