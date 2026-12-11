@@ -1,0 +1,115 @@
+-- ==========================================
+-- 0. نظام القفل الشامل لمنع اللاق والتداخل (صارم)
+-- ==========================================
+if getgenv().IsTeleporting then
+    warn("هنالك انتقال قيد التنفيذ حالياً، يرجى الانتظار حتى يكتمل!")
+    return
+end
+
+getgenv().IsTeleporting = true
+
+-- =====================================================================
+-- [ Advanced Movement System - Fly To Spawn + Welcome GUI ]
+-- =====================================================================
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
+
+local player = Players.LocalPlayer
+
+---------------------------------------------------------
+-- 🎨 واجهة الترحيب والشعار
+---------------------------------------------------------
+local function createWelcomeGUI()
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "ameerWelcomeUI"
+    screenGui.ResetOnSpawn = false
+    
+    local success = pcall(function()
+        screenGui.Parent = CoreGui
+    end)
+    if not success then
+        screenGui.Parent = player:WaitForChild("PlayerGui")
+    end
+
+    local mainFrame = Instance.new("Frame")
+    mainFrame.Size = UDim2.new(0, 350, 0, 70)
+    mainFrame.Position = UDim2.new(0.5, 0, 0.15, 0)
+    mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+    mainFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    mainFrame.BorderSizePixel = 0
+    mainFrame.Parent = screenGui
+
+    local uiCorner = Instance.new("UICorner")
+    uiCorner.CornerRadius = UDim.new(0, 8)
+    uiCorner.Parent = mainFrame
+
+    local uiStroke = Instance.new("UIStroke")
+    uiStroke.Thickness = 3
+    uiStroke.Color = Color3.fromRGB(255, 255, 255)
+    uiStroke.Parent = mainFrame
+
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new{
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 0, 0)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 0, 0))
+    }
+    gradient.Parent = uiStroke
+
+    RunService.RenderStepped:Connect(function()
+        gradient.Rotation = (gradient.Rotation + 3) % 360
+    end)
+
+    local textLabel = Instance.new("TextLabel")
+    textLabel.Size = UDim2.new(1, -10, 1, -10)
+    textLabel.Position = UDim2.new(0.5, 0, 0.5, 0)
+    textLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+    textLabel.BackgroundTransparency = 1
+    textLabel.Text = "Welcome, Please do not use secondary scripts\nIf you have any questions, please feel free to ask the editor.\nTelegram: @tw_x2"
+    textLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    textLabel.Font = Enum.Font.GothamBold
+    textLabel.TextSize = 12
+    textLabel.TextWrapped = true
+    textLabel.Parent = mainFrame
+    
+    task.delay(10, function()
+        screenGui:Destroy()
+    end)
+end
+
+createWelcomeGUI()
+
+---------------------------------------------------------
+-- 🚀 سكربت الانتقال إلى البلوك الأسود
+---------------------------------------------------------
+local function getRoot()
+    return player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+end
+
+local function flyToSpawn()
+    local rootPart = getRoot()
+    local spawnLocation = workspace:FindFirstChild("SpawnLocation")
+    
+    if rootPart and spawnLocation then
+        local bv = Instance.new("BodyVelocity")
+        bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+        bv.Velocity = Vector3.new(0, 0, 0)
+        bv.Parent = rootPart
+        
+        local targetPos = spawnLocation.CFrame + Vector3.new(0, 5, 0)
+        local tween = TweenService:Create(rootPart, TweenInfo.new(1), {CFrame = targetPos})
+        tween:Play()
+        
+        tween.Completed:Wait()
+        bv:Destroy()
+        getgenv().IsTeleporting = false
+    else
+        warn("لم يتم العثور على اللاعب أو الـ SpawnLocation!")
+        getgenv().IsTeleporting = false
+    end
+end
+
+flyToSpawn()
+--انتقال الى مكان أمن
