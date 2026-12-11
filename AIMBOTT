@@ -1,0 +1,343 @@
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
+local CoreGui = game:GetService("CoreGui")
+
+local player = Players.LocalPlayer
+local RemoteEvent = ReplicatedStorage:WaitForChild("Events"):WaitForChild("Remote"):WaitForChild("ShotTarget")
+
+local targetTeamName = "Red"  -- Initial target team
+local cooldown = 0  -- Cooldown in seconds between shots
+local bulletSpeed = 49.5  -- Speed of the bullet in studs/second
+local minPredictionDistance = 0  -- Minimum distance for prediction in studs
+local maxPredictionDistance = 10  -- Maximum distance for prediction in studs
+local lastShotTime = 0  -- Variable to track the last time a shot was fired
+
+-- Function to animate notification
+local function animateNotification(notification)
+    local endPos = UDim2.new(0.5, -100, 0.4, -50)
+    
+    local tweenInfo = TweenInfo.new(
+        1,
+        Enum.EasingStyle.Elastic,
+        Enum.EasingDirection.Out,
+        0,
+        false,
+        0
+    )
+    
+    local tween = TweenService:Create(notification, tweenInfo, {Position = endPos})
+    tween:Play()
+    
+    task.wait(2)
+    tween:Destroy()
+end
+
+-- Function to display a notification
+local function displayNotification(message)
+    local PlayerGui = player:FindFirstChild("PlayerGui")
+    if not PlayerGui then return end
+
+    local notification = Instance.new("ScreenGui")
+    notification.Name = "Notification"
+
+    local textLabel = Instance.new("TextLabel")
+    textLabel.Parent = notification
+    textLabel.Size = UDim2.new(0, 200, 0, 50)
+    textLabel.Position = UDim2.new(0.5, -100, 0.55, -50)
+    textLabel.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    textLabel.Text = message
+    textLabel.TextSize = 20
+    textLabel.Font = Enum.Font.SourceSans
+    textLabel.TextColor3 = Color3.fromRGB(0, 0, 0)
+
+    notification.Parent = PlayerGui
+
+    animateNotification(textLabel)
+
+    task.wait(2)
+    for transparency = 0, 1, 0.1 do
+        textLabel.BackgroundTransparency = transparency
+        task.wait(0.05) -- Sped up the fade out slightly for smoothness
+    end
+    notification:Destroy()
+end
+
+-- Function to play a sound
+local function playSound(soundId, delay)
+    delay = delay or 0
+    local sound = Instance.new("Sound")
+    sound.SoundId = "rbxassetid://" .. soundId
+    sound.Parent = SoundService
+    sound:Play()
+    
+    task.wait(delay)
+    sound:Destroy()
+end
+
+-- Play sound with delay
+task.spawn(function()
+    playSound(2865227271, 0.5)
+    task.wait(0.5)
+    playSound(1676318332)
+end)
+
+local function findClosestPlayer()
+    local players = Players:GetPlayers()
+    local closestPlayer = nil
+    local shortestDistance = math.huge
+    
+    local tool = player.Character and player.Character:FindFirstChildOfClass("Tool")
+    if not tool then
+        print("No tool equipped.")
+        return nil, math.huge
+    end
+    
+    local toolHandle = tool:FindFirstChild("Handle")
+    if not toolHandle then
+        print("Tool does not have a handle.")
+        return nil, math.huge
+    end
+
+    local shooterPosition = toolHandle.Position
+    
+    -- Create RaycastParams once outside the loop
+    local raycastParams = RaycastParams.new()
+    raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+    raycastParams.IgnoreWater = true
+
+    for _, plyr in ipairs(players) do
+        if plyr ~= player and plyr.Team and plyr.Team.Name ~= player.Team.Name then
+            local character = plyr.Character
+            if character and character:FindFirstChild("Humanoid") and character.Humanoid.Health > 0 and character:FindFirstChild("HumanoidRootPart") then
+                
+                local targetPosition = character.HumanoidRootPart.Position
+                
+                -- Update filter per player
+                raycastParams.FilterDescendantsInstances = {player.Character, character}
+                
+                -- Raycast check to ensure no walls are blocking the shot
+                local raycastResult = workspace:Raycast(shooterPosition, targetPosition - shooterPosition, raycastParams)
+                
+                if not raycastResult then
+                    -- Get accurate 3D distance
+                    local totalDistance = (targetPosition - shooterPosition).Magnitude
+                    
+                    if totalDistance < shortestDistance then
+                        closestPlayer = plyr
+                        shortestDistance = totalDistance
+                    end
+                end
+            end
+        end
+    end
+    
+    return closestPlayer, shortestDistance
+end
+
+local function predictPosition(targetPosition, targetVelocity, shooterPosition)
+    local distanceToTarget = (targetPosition - shooterPosition).Magnitude
+    
+    local predictionDistance = math.clamp(distanceToTarget, minPredictionDistance, maxPredictionDistance)
+    local timeToImpact = predictionDistance / bulletSpeed
+    
+    return targetPosition + (targetVelocity * timeToImpact)
+end
+
+local function fireRemoteEvent(targetPlayer)
+    if targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart") then
+        local currentTime = os.clock() -- Changed to os.clock() for precise millisecond tracking
+        
+        if currentTime - lastShotTime >= cooldown then
+            local rootPart = targetPlayer.Character.HumanoidRootPart
+            local targetPosition = rootPart.Position
+            local targetVelocity = rootPart.Velocity
+            local shooterPosition = player.Character.HumanoidRootPart.Position
+            
+            local predictedPosition = predictPosition(targetPosition, targetVelocity, shooterPosition)
+            
+            local args = {
+                [1] = predictedPosition,
+                [2] = "Sniper"
+            }
+            RemoteEvent:FireServer(unpack(args))
+            
+            local tool = player.Character:FindFirstChildOfClass("Tool")
+            if tool then
+                tool:Activate()
+            end
+            
+            lastShotTime = currentTime
+        end
+    else
+        print("No valid players found on the specified team nearby.")
+    end
+end
+
+-- ============================================
+-- إضافة الشعار الخاص بك (يختفي بعد 10 ثواني)
+-- ============================================
+local RunService = game:GetService("RunService")
+local function createWelcomeGUI()
+    local welcomeGui = Instance.new("ScreenGui")
+    welcomeGui.Name = "GhazwanWelcomeUI"
+    welcomeGui.ResetOnSpawn = false
+    welcomeGui.Parent = CoreGui
+
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(0, 350, 0, 70) 
+    frame.Position = UDim2.new(0.5, 0, 0.15, 0) 
+    frame.AnchorPoint = Vector2.new(0.5, 0.5)
+    frame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    frame.BorderSizePixel = 0
+    frame.Parent = welcomeGui
+
+    local uiCorner = Instance.new("UICorner")
+    uiCorner.CornerRadius = UDim.new(0, 8)
+    uiCorner.Parent = frame
+
+    local uiStroke = Instance.new("UIStroke")
+    uiStroke.Thickness = 3
+    uiStroke.Color = Color3.fromRGB(255, 255, 255)
+    uiStroke.Parent = frame
+
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new{
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 0, 0)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 0, 0))
+    }
+    gradient.Parent = uiStroke
+
+    RunService.RenderStepped:Connect(function()
+        gradient.Rotation = (gradient.Rotation + 3) % 360
+    end)
+
+    local textLabel = Instance.new("TextLabel")
+    textLabel.Size = UDim2.new(1, -10, 1, -10)
+    textLabel.Position = UDim2.new(0.5, 0, 0.5, 0)
+    textLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+    textLabel.BackgroundTransparency = 1
+    textLabel.Text = "Welcome, Please do not use secondary scripts\nIf you have any questions, please feel free to ask the editor.\nTelegram: @tw_x2"
+    textLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    textLabel.Font = Enum.Font.GothamBold
+    textLabel.TextSize = 12
+    textLabel.TextWrapped = true
+    textLabel.Parent = frame
+    
+    task.delay(10, function()
+        if welcomeGui then welcomeGui:Destroy() end
+    end)
+end
+createWelcomeGUI()
+
+-- ============================================
+-- UI Setup (الواجهة الجديدة للزر والإشعار)
+-- ============================================
+local gui = Instance.new("ScreenGui")
+gui.Parent = CoreGui -- Note: This requires exploit executor level permissions
+
+local targetButton = Instance.new("ImageButton")
+targetButton.Parent = gui
+targetButton.Position = UDim2.new(1, -100, 0.5, -40) -- تم تعديل الموقع ليكون في يمين الشاشة
+targetButton.Size = UDim2.new(0, 80, 0, 80) -- تم التكبير
+targetButton.Image = "rbxassetid://10511855986"
+targetButton.BackgroundTransparency = 1
+targetButton.Active = true -- مطلوب للسحب
+targetButton.Draggable = true -- جعل الزر قابل للسحب
+
+local uiCorner = Instance.new("UICorner")
+uiCorner.CornerRadius = UDim.new(1, 0)
+uiCorner.Parent = targetButton
+
+-- إضافة الحواف المتحركة (نفس ألوان الشعار)
+local btnStroke = Instance.new("UIStroke")
+btnStroke.Thickness = 3
+btnStroke.Color = Color3.fromRGB(255, 255, 255)
+btnStroke.Parent = targetButton
+
+local btnGradient = Instance.new("UIGradient")
+btnGradient.Color = ColorSequence.new{
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 0, 0)),
+    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 0, 0))
+}
+btnGradient.Parent = btnStroke
+
+RunService.RenderStepped:Connect(function()
+    btnGradient.Rotation = (btnGradient.Rotation + 3) % 360
+end)
+
+-- دالة إظهار إشعار القط بحواف متحركة
+local function showCatNotification()
+    local notifGui = Instance.new("ScreenGui")
+    notifGui.Name = "CatNotificationGui"
+    notifGui.Parent = CoreGui
+    
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(0, 250, 0, 60)
+    frame.Position = UDim2.new(1, 20, 1, -100) -- يبدأ من خارج الشاشة
+    frame.AnchorPoint = Vector2.new(1, 0)
+    frame.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+    frame.BorderSizePixel = 0
+    frame.Parent = notifGui
+    
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 8)
+    corner.Parent = frame
+    
+    -- إضافة الحواف المتحركة للإشعار
+    local stroke = Instance.new("UIStroke")
+    stroke.Thickness = 2
+    stroke.Color = Color3.fromRGB(255, 255, 255)
+    stroke.Parent = frame
+    
+    local grad = btnGradient:Clone()
+    grad.Parent = stroke
+    
+    RunService.RenderStepped:Connect(function()
+        if grad.Parent then
+            grad.Rotation = (grad.Rotation + 3) % 360
+        end
+    end)
+    
+    local catImage = Instance.new("ImageLabel")
+    catImage.Size = UDim2.new(0, 40, 0, 40)
+    catImage.Position = UDim2.new(0, 10, 0.5, -20)
+    catImage.BackgroundTransparency = 1
+    catImage.Image = "rbxassetid://10511855986" -- صورة قط (Maxwell the cat)
+    catImage.Parent = frame
+    
+    local text = Instance.new("TextLabel")
+    text.Size = UDim2.new(1, -60, 1, 0)
+    text.Position = UDim2.new(0, 60, 0, 0)
+    text.BackgroundTransparency = 1
+    text.Text = "No player is within range"
+    text.TextColor3 = Color3.fromRGB(255, 255, 255)
+    text.Font = Enum.Font.GothamBold
+    text.TextSize = 13
+    text.TextXAlignment = Enum.TextXAlignment.Left
+    text.Parent = frame
+    
+    -- تأثير دخول الإشعار
+    TweenService:Create(frame, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Position = UDim2.new(1, -20, 1, -100)}):Play()
+    
+    -- إخفاء الإشعار بعد 3 ثواني
+    task.delay(3, function()
+        local tweenOut = TweenService:Create(frame, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {Position = UDim2.new(1, 20, 1, -100)})
+        tweenOut:Play()
+        tweenOut.Completed:Wait()
+        notifGui:Destroy()
+    end)
+end
+
+targetButton.MouseButton1Click:Connect(function()
+    local closestPlayer = findClosestPlayer()
+    if closestPlayer then
+        fireRemoteEvent(closestPlayer)
+    else
+        showCatNotification() -- إظهار الإشعار المخصص بصورة القط إذا لم يوجد لاعب
+    end
+end)
+--ايم بوت
