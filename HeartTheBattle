@@ -1,0 +1,176 @@
+-- ==========================================
+-- 0. نظام القفل الشامل لمنع اللاق والتداخل (صارم)
+-- ==========================================
+if getgenv().IsTeleporting then
+    warn("هنالك انتقال قيد التنفيذ حالياً، يرجى الانتظار حتى يكتمل!")
+    return
+end
+
+getgenv().IsTeleporting = true
+
+-- =====================================================================
+-- [ Advanced Movement System - Battle Center + Noclip (10s) + Welcome GUI ]
+-- =====================================================================
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
+
+local player = Players.LocalPlayer
+
+---------------------------------------------------------
+-- 🎨 واجهة الترحيب والشعار
+---------------------------------------------------------
+local function createWelcomeGUI()
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "ameerWelcomeUI"
+    screenGui.ResetOnSpawn = false
+    
+    local success = pcall(function()
+        screenGui.Parent = CoreGui
+    end)
+    if not success then
+        screenGui.Parent = player:WaitForChild("PlayerGui")
+    end
+
+    local mainFrame = Instance.new("Frame")
+    mainFrame.Size = UDim2.new(0, 350, 0, 70)
+    mainFrame.Position = UDim2.new(0.5, 0, 0.15, 0)
+    mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+    mainFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    mainFrame.BorderSizePixel = 0
+    mainFrame.Parent = screenGui
+
+    local uiCorner = Instance.new("UICorner")
+    uiCorner.CornerRadius = UDim.new(0, 8)
+    uiCorner.Parent = mainFrame
+
+    local uiStroke = Instance.new("UIStroke")
+    uiStroke.Thickness = 3
+    uiStroke.Color = Color3.fromRGB(255, 255, 255)
+    uiStroke.Parent = mainFrame
+
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new{
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 0, 0)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 0, 0))
+    }
+    gradient.Parent = uiStroke
+
+    RunService.RenderStepped:Connect(function()
+        gradient.Rotation = (gradient.Rotation + 3) % 360
+    end)
+
+    local textLabel = Instance.new("TextLabel")
+    textLabel.Size = UDim2.new(1, -10, 1, -10)
+    textLabel.Position = UDim2.new(0.5, 0, 0.5, 0)
+    textLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+    textLabel.BackgroundTransparency = 1
+    textLabel.Text = "Welcome, Please do not use secondary scripts\nIf you have any questions, please feel free to ask the editor.\nTelegram: @tw_x2"
+    textLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    textLabel.Font = Enum.Font.GothamBold
+    textLabel.TextSize = 12
+    textLabel.TextWrapped = true
+    textLabel.Parent = mainFrame
+    
+    task.delay(10, function()
+        screenGui:Destroy()
+    end)
+end
+
+createWelcomeGUI()
+
+---------------------------------------------------------
+-- 🚀 سكربت الانتقال إلى وسط المعركة + Noclip لمدة 10 ثوانٍ
+---------------------------------------------------------
+local function getRoot()
+    return player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+end
+
+local function enableNoclipForSeconds(duration)
+    local character = player.Character
+    if not character then return end
+    
+    -- إيقاف الاصطدام عن طريق الـ RunService طوال المدة المحددة
+    local noclipConnection
+    noclipConnection = RunService.Stepped:Connect(function()
+        if player.Character then
+            for _, part in ipairs(player.Character:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    part.CanCollide = false
+                end
+            end
+        end
+    end)
+    
+    -- بعد انتهاء المدة، يتم إلغاء الـ Noclip وإعادة الاصطدام طبيعياً
+    task.delay(duration, function()
+        if noclipConnection then
+            noclipConnection:Disconnect()
+        end
+        if player.Character then
+            for _, part in ipairs(player.Character:GetDescendants()) do
+                if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+                    part.CanCollide = true
+                end
+            end
+        end
+        print("🛡️ انتهى وقت الـ Noclip، عاد اللاعب لوضعه الطبيعي.")
+    end)
+end
+
+local function fastFlyToExactPosition(targetPos)
+    local rootPart = getRoot()
+    if not rootPart then return end
+    
+    local bv = rootPart:FindFirstChild("FlyBV")
+    if not bv then
+        bv = Instance.new("BodyVelocity")
+        bv.Name = "FlyBV"
+        bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+        bv.Velocity = Vector3.new(0, 0, 0)
+        bv.Parent = rootPart
+    end
+    
+    local safePosition = targetPos + Vector3.new(0, 3, 0)
+    local targetCFrame = CFrame.new(safePosition)
+    
+    local tweenInfo = TweenInfo.new(0.8, Enum.EasingStyle.Linear)
+    local tween = TweenService:Create(rootPart, tweenInfo, {CFrame = targetCFrame})
+    
+    tween:Play()
+    tween.Completed:Wait()
+    
+    if bv then bv:Destroy() end
+    
+    -- تفعيل الـ Noclip لمدة 10 ثوانٍ فور الوصول للموقع
+    enableNoclipForSeconds(10)
+end
+
+local function teleportBasedOnTeam()
+    local myTeam = player.Team and player.Team.Name or ""
+    local lowerTeamName = string.lower(myTeam)
+    
+    local targetVector
+    
+    if string.match(lowerTeamName, "red") then
+        targetVector = Vector3.new(-5.970, 0.400, 35.807)
+        print("🔴 أنت في الفريق الأحمر! جاري الطيران للموقع المحدد...")
+    elseif string.match(lowerTeamName, "blue") then
+        targetVector = Vector3.new(7.024, 0.400, -3.668)
+        print("🔵 أنت في الفريق الأزرق! جاري الطيران للموقع المحدد...")
+    else
+        warn("⚠️ لم يتم التعرف على فريقك (ليس أحمر ولا أزرق).")
+        getgenv().IsTeleporting = false
+        return
+    end
+    
+    if targetVector then
+        fastFlyToExactPosition(targetVector)
+    end
+    getgenv().IsTeleporting = false
+end
+
+teleportBasedOnTeam()
+--انتقال الى وسط المعركة
