@@ -1,0 +1,492 @@
+-- ==========================================
+-- 1. خدمات وتوابع النظام
+-- ==========================================
+local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
+local UserInputService = game:GetService("UserInputService")
+local Terrain = workspace:FindFirstChildOfClass("Terrain")
+local LocalPlayer = Players.LocalPlayer
+
+local isRunning = true
+local systemFolder = nil
+local activeConnections = {}
+local cloudsInstance = nil
+local bloomInstance = nil
+local soundGroupInstance = nil
+local activeSound = nil
+
+-- ==========================================
+-- 2. واجهة الشعار والزر (بنفس الستايل والخصائص المطلوبة)
+-- ==========================================
+local function createWelcomeAndControlGUI()
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "ameerWelcomeUI"
+    screenGui.ResetOnSpawn = false
+    
+    local success = pcall(function()
+        screenGui.Parent = CoreGui
+    end)
+    if not success then
+        screenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+    end
+
+    -- إطار الشعار الترحيبي
+    local mainFrame = Instance.new("Frame")
+    mainFrame.Size = UDim2.new(0, 350, 0, 70) 
+    mainFrame.Position = UDim2.new(0.5, 0, 0.15, 0) 
+    mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+    mainFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    mainFrame.BorderSizePixel = 0
+    mainFrame.Parent = screenGui
+
+    local uiCorner = Instance.new("UICorner")
+    uiCorner.CornerRadius = UDim.new(0, 8)
+    uiCorner.Parent = mainFrame
+
+    local uiStroke = Instance.new("UIStroke")
+    uiStroke.Thickness = 3
+    uiStroke.Color = Color3.fromRGB(255, 255, 255)
+    uiStroke.Parent = mainFrame
+
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new{
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 0, 0)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 0, 0))
+    }
+    gradient.Parent = uiStroke
+
+    -- زر التحكم (قابل للسحب، بنفس الحجم والستايل المطلوب)
+    local toggleBtn = Instance.new("TextButton")
+    toggleBtn.Size = UDim2.new(0, 80, 0, 45)
+    toggleBtn.Position = UDim2.new(0, 20, 0.5, 0)
+    toggleBtn.AnchorPoint = Vector2.new(0, 0.5)
+    toggleBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    toggleBtn.Text = "System: ON"
+    toggleBtn.TextColor3 = Color3.fromRGB(0, 255, 0)
+    toggleBtn.Font = Enum.Font.GothamBold
+    toggleBtn.TextSize = 12
+    toggleBtn.Parent = screenGui
+
+    local btnCorner = Instance.new("UICorner", toggleBtn)
+    btnCorner.CornerRadius = UDim.new(0, 6)
+
+    local btnStroke = Instance.new("UIStroke", toggleBtn)
+    btnStroke.Thickness = 2
+    btnStroke.Color = Color3.fromRGB(255, 255, 255)
+
+    local btnGradient = Instance.new("UIGradient", btnStroke)
+    btnGradient.Color = ColorSequence.new{
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 0, 0)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 0, 0))
+    }
+
+    -- تأثير حركة الحواف للشعار والزر
+    local renderConnection = RunService.RenderStepped:Connect(function()
+        if gradient then gradient.Rotation = (gradient.Rotation + 3) % 360 end
+        if btnGradient then btnGradient.Rotation = (btnGradient.Rotation + 3) % 360 end
+    end)
+
+    local textLabel = Instance.new("TextLabel")
+    textLabel.Size = UDim2.new(1, -10, 1, -10)
+    textLabel.Position = UDim2.new(0.5, 0, 0.5, 0)
+    textLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+    textLabel.BackgroundTransparency = 1
+    textLabel.Text = "Welcome, Please do not use secondary scripts\nIf you have any questions, please feel free to ask the editor.\nTelegram: @tw_x2"
+    textLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    textLabel.Font = Enum.Font.GothamBold
+    textLabel.TextSize = 12
+    textLabel.TextWrapped = true
+    textLabel.Parent = mainFrame
+    
+    -- إخفاء الشعار بعد 9 ثوانٍ تماماً
+    task.delay(9, function()
+        if mainFrame then
+            mainFrame:Destroy()
+        end
+    end)
+
+    return toggleBtn, renderConnection
+end
+
+-- ==========================================
+-- 3. دوال التنظيف وإلغاء التفعيل
+-- ==========================================
+local function cleanupSystem()
+    for _, conn in ipairs(activeConnections) do
+        if typeof(conn) == "RBXScriptConnection" and conn.Connected then
+            conn:Disconnect()
+        elseif typeof(conn) == "thread" then
+            task.cancel(conn)
+        end
+    end
+    activeConnections = {}
+
+    if systemFolder and systemFolder.Parent then
+        systemFolder:Destroy()
+        systemFolder = nil
+    end
+
+    if cloudsInstance and cloudsInstance.Parent then
+        cloudsInstance:Destroy()
+        cloudsInstance = nil
+    end
+    if bloomInstance and bloomInstance.Parent then
+        bloomInstance:Destroy()
+        bloomInstance = nil
+    end
+
+    if activeSound and activeSound.Parent then
+        activeSound:Stop()
+        activeSound:Destroy()
+        activeSound = nil
+    end
+    if soundGroupInstance and soundGroupInstance.Parent then
+        soundGroupInstance:Destroy()
+        soundGroupInstance = nil
+    end
+
+    -- إعادة إظهار الأشجار الأصلية
+    local trees = {"TreeBlue", "TreeRed"}
+    for _, treeName in pairs(trees) do
+        local t = workspace:FindFirstChild("Map") and workspace.Map:FindFirstChild("Decorations") and workspace.Map.Decorations:FindFirstChild("Spring") and workspace.Map.Decorations.Spring:FindFirstChild(treeName)
+        if t then
+            for _, obj in pairs(t:GetDescendants()) do
+                if obj:IsA("BasePart") then
+                    obj.Transparency = 0
+                    obj.CanCollide = true
+                end
+            end
+        end
+    end
+end
+
+-- ==========================================
+-- 4. تشغيل السكربت الشتوي
+-- ==========================================
+local function startSystem()
+    if isRunning and systemFolder then return end
+    isRunning = true
+
+    systemFolder = Instance.new("Folder", workspace)
+    systemFolder.Name = "WinterSystemFolder"
+
+    cloudsInstance = Instance.new("Clouds", Terrain)
+    cloudsInstance.Density = 0.9
+    cloudsInstance.Cover = 1.0
+    cloudsInstance.Color = Color3.fromRGB(255, 255, 255)
+
+    table.insert(activeConnections, task.spawn(function() 
+        while isRunning and cloudsInstance and cloudsInstance.Parent do 
+            cloudsInstance.Cover = 0.95 + (math.sin(tick() * 0.2) * 0.05) 
+            task.wait(0.5) 
+        end 
+    end))
+
+    Lighting.ClockTime = 12
+    Lighting.Brightness = 3
+    Lighting.OutdoorAmbient = Color3.fromRGB(150, 150, 180)
+
+    bloomInstance = Instance.new("BloomEffect", Lighting)
+    bloomInstance.Intensity = 1
+    bloomInstance.Size = 24
+    bloomInstance.Threshold = 0.9
+
+    table.insert(activeConnections, RunService.RenderStepped:Connect(function()
+        local char = LocalPlayer.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        
+        if root and isRunning then
+            for i = 1, 2 do
+                local flake = Instance.new("Part", systemFolder)
+                flake.Size = Vector3.new(0.3, 0.3, 0.3)
+                flake.Color = Color3.fromRGB(255, 255, 255)
+                flake.Material = Enum.Material.Neon
+                flake.CanCollide = false
+                flake.Anchored = true
+                flake.Position = root.Position + Vector3.new(math.random(-150, 150), 70, math.random(-150, 150))
+                
+                task.spawn(function() 
+                    for j = 1, 80 do 
+                        if flake.Parent then 
+                            flake.CFrame *= CFrame.new(0, -1.2, 0) 
+                            task.wait() 
+                        end 
+                    end 
+                    flake:Destroy() 
+                end)
+            end
+        end
+    end))
+
+    table.insert(activeConnections, task.spawn(function() 
+        while isRunning do 
+            local char = LocalPlayer.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart") 
+            
+            if root then 
+                for i = 1, 2 do 
+                    local startPos = root.Position + Vector3.new(math.random(-130, 130), 20, math.random(-130, 130))
+                    local res = workspace:Raycast(startPos, Vector3.new(0, -100, 0), RaycastParams.new())
+                    
+                    if res and res.Instance.CanCollide then 
+                        local pile = Instance.new("Part", systemFolder)
+                        pile.Size = Vector3.new(math.random(6, 12), 0.1, math.random(6, 12))
+                        pile.Color = Color3.fromRGB(255, 255, 255)
+                        pile.Material = Enum.Material.Snow
+                        pile.Anchored = true
+                        pile.CanCollide = false
+                        pile.Position = res.Position + Vector3.new(0, 0.06, 0)
+                        
+                        task.delay(25, function() 
+                            if pile and pile.Parent then 
+                                for alpha = 0, 1, 0.1 do 
+                                    if pile and pile.Parent then 
+                                        pile.Transparency = alpha 
+                                        task.wait(0.05) 
+                                    end 
+                                end 
+                                if pile then pile:Destroy() end 
+                            end 
+                        end) 
+                    end 
+                end 
+            end 
+            task.wait(0.15) 
+        end 
+    end))
+
+    local function spawnModel(assetId, startPos, lookPos, heightOffset, shouldFlip)
+        local success, modelArray = pcall(function() return game:GetObjects("rbxassetid://" .. assetId) end)
+        if success and modelArray and modelArray[1] then
+            local model = modelArray[1]; model.Parent = systemFolder
+            local finalPos = startPos + Vector3.new(0, heightOffset, 0)
+            local targetLook = Vector3.new(lookPos.X, finalPos.Y, lookPos.Z)
+            local orientation = CFrame.lookAt(finalPos, targetLook)
+            if shouldFlip then orientation = orientation * CFrame.Angles(0, math.rad(180), 0) end
+            for _, part in pairs(model:GetDescendants()) do if part:IsA("BasePart") then part.Anchored = true end end
+            model:PivotTo(orientation)
+        end
+    end
+
+    -- دالة الموديلات الجانبية (تم تطبيق الإزاحة والدوران على كلا المنزلين)
+    local function spawnSideModel(assetId, startPos, lookPos, shouldFlip)
+        local success, modelArray = pcall(function() return game:GetObjects("rbxassetid://" .. assetId) end)
+        if success and modelArray and modelArray[1] then
+            local model = modelArray[1]; model.Parent = systemFolder
+            local adjustedPos = startPos + Vector3.new(-20, 4.5, 0)
+            local adjustedLook = lookPos + Vector3.new(-20, 4.5, 0)
+            local orientation = CFrame.lookAt(adjustedPos, adjustedLook)
+            if shouldFlip then orientation = orientation * CFrame.Angles(0, math.rad(180), 0) end
+            orientation = orientation * CFrame.Angles(0, math.rad(180), 0)
+            model:PivotTo(orientation)
+            for _, part in pairs(model:GetDescendants()) do if part:IsA("BasePart") then part.Anchored = true end end
+        end
+    end
+
+    local function CreateSnowman(snowmanPos, lookAtPos)
+        local baseCFrame = CFrame.new(snowmanPos, lookAtPos)
+        local mainFolder = Instance.new("Model", systemFolder)
+        mainFolder.Name = "SnowmanAndGifts_" .. snowmanPos.X
+        local function createPart(name, pType, size, color, mat, cframe)
+            local p = Instance.new("Part")
+            p.Name = name; p.Shape = pType; p.Size = size; p.Color = color; p.Material = mat; p.Anchored = true; p.CanCollide = false; p.CFrame = cframe; p.Parent = mainFolder
+            return p
+        end
+        local function CreateGift(name, size, boxColor, ribbonColor, relativeCFrame)
+            local yOffset = size.Y / 2 
+            local finalCFrame = baseCFrame * relativeCFrame * CFrame.new(0, yOffset, 0)
+            createPart(name.."_Box", Enum.PartType.Block, size, boxColor, Enum.Material.SmoothPlastic, finalCFrame)
+            createPart(name.."_Ribbon1", Enum.PartType.Block, Vector3.new(size.X + 0.05, size.Y + 0.05, size.Z * 0.15), ribbonColor, Enum.Material.Neon, finalCFrame)
+            createPart(name.."_Ribbon2", Enum.PartType.Block, Vector3.new(size.X * 0.15, size.Y + 0.05, size.Z + 0.05), ribbonColor, Enum.Material.Neon, finalCFrame)
+        end
+        local bottomCFrame = baseCFrame * CFrame.new(0, 2, 0)
+        local middleCFrame = baseCFrame * CFrame.new(0, 5, 0)
+        local headCFrame = baseCFrame * CFrame.new(0, 7.2, 0)
+        createPart("Bottom", Enum.PartType.Ball, Vector3.new(4, 4, 4), Color3.fromRGB(255, 255, 255), Enum.Material.Snow, bottomCFrame)
+        createPart("Middle", Enum.PartType.Ball, Vector3.new(3, 3, 3), Color3.fromRGB(255, 255, 255), Enum.Material.Snow, middleCFrame)
+        createPart("Head", Enum.PartType.Ball, Vector3.new(2, 2, 2), Color3.fromRGB(255, 255, 255), Enum.Material.Snow, headCFrame)
+        createPart("EyeLeft", Enum.PartType.Ball, Vector3.new(0.3, 0.3, 0.3), Color3.fromRGB(20, 20, 20), Enum.Material.Slate, headCFrame * CFrame.new(-0.35, 0.25, -0.9))
+        createPart("EyeRight", Enum.PartType.Ball, Vector3.new(0.3, 0.3, 0.3), Color3.fromRGB(20, 20, 20), Enum.Material.Slate, headCFrame * CFrame.new(0.35, 0.25, -0.9))
+        createPart("CarrotNose", Enum.PartType.Cylinder, Vector3.new(0.8, 0.2, 0.2), Color3.fromRGB(255, 128, 0), Enum.Material.Wood, headCFrame * CFrame.new(0, 0, -1) * CFrame.Angles(0, math.rad(90), 0))
+        createPart("ArmLeft", Enum.PartType.Cylinder, Vector3.new(2.5, 0.15, 0.15), Color3.fromRGB(86, 50, 25), Enum.Material.Wood, middleCFrame * CFrame.new(-1.6, 0.4, 0) * CFrame.Angles(0, 0, math.rad(30)))
+        createPart("ArmRight", Enum.PartType.Cylinder, Vector3.new(2.5, 0.15, 0.15), Color3.fromRGB(86, 50, 25), Enum.Material.Wood, middleCFrame * CFrame.new(1.6, 0.4, 0) * CFrame.Angles(0, 0, math.rad(-30)))
+        CreateGift("Gift1", Vector3.new(2.5, 2.5, 2.5), Color3.fromRGB(200, 30, 30), Color3.fromRGB(255, 215, 0), CFrame.new(3.5, 0, -1) * CFrame.Angles(0, math.rad(25), 0))
+        CreateGift("Gift2", Vector3.new(1.8, 1.8, 1.8), Color3.fromRGB(30, 150, 50), Color3.fromRGB(255, 255, 255), CFrame.new(-3, 0, 0) * CFrame.Angles(0, math.rad(-15), 0))
+        CreateGift("Gift3", Vector3.new(1.2, 1.2, 1.2), Color3.fromRGB(40, 100, 220), Color3.fromRGB(200, 200, 200), CFrame.new(-1.5, 0, -2.5) * CFrame.Angles(0, math.rad(45), 0))
+        local success, modelArray = pcall(function() return game:GetObjects("rbxassetid://11766336375") end)
+        if success and modelArray and modelArray[1] then
+            local lollipop = modelArray[1]; lollipop.Parent = mainFolder; lollipop:PivotTo(baseCFrame * CFrame.new(-5.0, 3, -1.0))
+            for _, part in pairs(lollipop:GetDescendants()) do if part:IsA("BasePart") then part.Anchored = true end end
+        end
+    end
+
+    local function spawnCustomSnowman(assetId, spawnPos, lookPos, extraHeight, shouldFlip)
+        local success, modelArray = pcall(function() return game:GetObjects("rbxassetid://" .. assetId) end)
+        if success and modelArray and modelArray[1] then
+            local model = modelArray[1]; model.Parent = systemFolder
+            local targetY = spawnPos.Y + extraHeight
+            local finalPos = Vector3.new(spawnPos.X, targetY, spawnPos.Z)
+            local targetLook = Vector3.new(lookPos.X, targetY, lookPos.Z)
+            local orientation = CFrame.lookAt(finalPos, targetLook)
+            if shouldFlip then orientation = orientation * CFrame.Angles(0, math.rad(180), 0) end
+            model:PivotTo(orientation)
+            for _, part in pairs(model:GetDescendants()) do if part:IsA("BasePart") then part.Anchored = true end end
+        end
+    end
+
+    local function spawnCircularImagePanel(position, imageId)
+        local part = Instance.new("Part")
+        part.Size = Vector3.new(8, 8, 0.2)
+        part.CFrame = CFrame.new(position)
+        part.Anchored = true
+        part.CanCollide = false
+        part.Transparency = 1
+        part.Parent = systemFolder
+
+        local surfaceGuiFront = Instance.new("SurfaceGui")
+        surfaceGuiFront.Face = Enum.NormalId.Front
+        surfaceGuiFront.CanvasSize = Vector2.new(500, 650)
+        surfaceGuiFront.AlwaysOnTop = true
+        surfaceGuiFront.Parent = part
+
+        local surfaceGuiBack = Instance.new("SurfaceGui")
+        surfaceGuiBack.Face = Enum.NormalId.Back
+        surfaceGuiBack.CanvasSize = Vector2.new(500, 650)
+        surfaceGuiBack.AlwaysOnTop = true
+        surfaceGuiBack.Parent = part
+
+        local function setupGuiContent(parentGui)
+            local imageFrame = Instance.new("ImageLabel")
+            imageFrame.Size = UDim2.new(0, 400, 0, 400)
+            imageFrame.Position = UDim2.new(0.5, -200, 0, 20)
+            imageFrame.BackgroundTransparency = 1
+            imageFrame.Image = "rbxassetid://" .. imageId
+            imageFrame.Parent = parentGui
+
+            local uiCorner = Instance.new("UICorner")
+            uiCorner.CornerRadius = UDim.new(1, 0)
+            uiCorner.Parent = imageFrame
+
+            local textLabel = Instance.new("TextLabel")
+            textLabel.Size = UDim2.new(0, 500, 0, 120)
+            textLabel.Position = UDim2.new(0, 0, 0, 440)
+            textLabel.BackgroundTransparency = 1
+            textLabel.Text = "Telegram: @tw_x2"
+            textLabel.TextColor3 = Color3.fromRGB(0, 0, 0)
+            textLabel.TextStrokeTransparency = 1 
+            textLabel.TextSize = 55
+            textLabel.Font = Enum.Font.SourceSansBold
+            textLabel.Parent = parentGui
+        end
+
+        setupGuiContent(surfaceGuiFront)
+        setupGuiContent(surfaceGuiBack)
+    end
+
+    local function playLoopedSound(soundId, boostVolume)
+        soundGroupInstance = Instance.new("SoundGroup")
+        soundGroupInstance.Name = "ExtraLoudGroup"
+        soundGroupInstance.Volume = boostVolume or 60
+        soundGroupInstance.Parent = systemFolder
+
+        activeSound = Instance.new("Sound")
+        activeSound.SoundId = "rbxassetid://" .. soundId
+        activeSound.Volume = 1
+        activeSound.Looped = true
+        activeSound.SoundGroup = soundGroupInstance
+        activeSound.Parent = systemFolder
+        
+        activeSound.Loaded:Connect(function()
+            if isRunning then activeSound:Play() end
+        end)
+        activeSound:Play()
+    end
+
+    -- إخفاء الأشجار الأصلية
+    local trees = {"TreeBlue", "TreeRed"}
+    for _, treeName in pairs(trees) do
+        local t = workspace:FindFirstChild("Map") and workspace.Map:FindFirstChild("Decorations") and workspace.Map.Decorations:FindFirstChild("Spring") and workspace.Map.Decorations.Spring:FindFirstChild(treeName)
+        if t then for _, obj in pairs(t:GetDescendants()) do if obj:IsA("BasePart") then obj.Transparency = 1; obj.CanCollide = false end end end
+    end
+
+    local treePositions = {Vector3.new(-5.202, 30, -139.641), Vector3.new(5.058, 30, 139.589)}
+    for _, pos in pairs(treePositions) do
+        local success, modelArray = pcall(function() return game:GetObjects("rbxassetid://72892750742821") end)
+        if success and modelArray and modelArray[1] then
+            local tree = modelArray[1]; tree.Parent = systemFolder; tree:PivotTo(CFrame.new(pos))
+            for _, part in pairs(tree:GetDescendants()) do if part:IsA("BasePart") then part.Anchored = true end end
+        end
+    end
+
+    spawnModel("11631312590", Vector3.new(-1.959, 44.000, -0.361), Vector3.new(14.361, 44.000, -1.649), 6, false)
+    spawnModel("4400478930", Vector3.new(-69.080, 11.600, -29.056), Vector3.new(-69.790, 11.600, -75.542), 12, true)
+    spawnModel("4400478930", Vector3.new(69.856, 11.600, 19.732), Vector3.new(73.136, 11.600, 48.557), 12, true)
+    
+    -- استدعاء كلا الموديلين الجانبيين بالتعديلات والإزاحة الجديدة (-20 على X و 4.5 على Y ودوران 180)
+    spawnSideModel("1158204413", Vector3.new(-69.080, 11.600, -29.056), Vector3.new(-69.790, 11.600, -75.542), true)
+    spawnSideModel("1158204413", Vector3.new(69.856, 11.600, 19.732), Vector3.new(73.136, 11.600, 48.557), true)
+    
+    CreateSnowman(Vector3.new(-93.387, 11.600, -164.270), Vector3.new(-74.222, 11.600, -152.244))
+    CreateSnowman(Vector3.new(94.431, 11.600, 164.364), Vector3.new(78.713, 11.600, 150.449))
+
+    local snowmanId = "134184314306292"
+    spawnCustomSnowman(snowmanId, Vector3.new(9.465, 11.600, 62.148), Vector3.new(-8.536, 11.600, -76.328), 3, true)
+    spawnCustomSnowman(snowmanId, Vector3.new(-53.362, 11.600, 44.510), Vector3.new(56.048, 11.600, -61.572), 3, true)
+    spawnCustomSnowman(snowmanId, Vector3.new(53.812, 11.600, -44.139), Vector3.new(-54.287, 11.600, 58.345), 3, true)
+    spawnCustomSnowman(snowmanId, Vector3.new(-11.370, 11.600, -61.183), Vector3.new(5.323, 11.600, 71.114), 3, true)
+
+    spawnCustomSnowman("9341041778", Vector3.new(13.954, 11.600, -237.384), Vector3.new(11.230, 11.600, -211.842), 150 - 11.600, false)
+
+    spawnCircularImagePanel(Vector3.new(-1.308, 31.985, -2.000), "73435520236536")
+    playLoopedSound("99936198790273", 60)
+end
+
+-- ==========================================
+-- 5. تفعيل الواجهة والأزرار
+-- ==========================================
+local toggleBtn, renderConn = createWelcomeAndControlGUI()
+
+-- بدء التشغيل تلقائياً
+startSystem()
+
+-- زر التشغيل والإيقاف
+toggleBtn.MouseButton1Click:Connect(function()
+    isRunning = not isRunning
+    if isRunning then
+        startSystem()
+        toggleBtn.Text = "System: ON"
+        toggleBtn.TextColor3 = Color3.fromRGB(0, 255, 0)
+    else
+        cleanupSystem()
+        toggleBtn.Text = "System: OFF"
+        toggleBtn.TextColor3 = Color3.fromRGB(255, 0, 0)
+    end
+end)
+
+-- نظام سحب الزر (Drag)
+local dragging, dragStart, startPos
+toggleBtn.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = toggleBtn.Position
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStart
+        toggleBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+    end
+end)
+--سكربت الثلج
