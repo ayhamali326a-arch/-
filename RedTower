@@ -1,0 +1,214 @@
+-- ==========================================
+-- 0. نظام القفل الشامل لمنع اللاق والتداخل (صارم)
+-- ==========================================
+if getgenv().IsTeleporting then
+    warn("هنالك انتقال قيد التنفيذ حالياً، يرجى الانتظار حتى يكتمل!")
+    return
+end
+
+getgenv().IsTeleporting = true
+
+-- =====================================================================
+-- [ Advanced Movement System - Red Tower Route ]
+-- التعديل: الانتقال بدقة صارمة للإحداثيات المحددة للبرج الأحمر
+-- =====================================================================
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
+
+local player = Players.LocalPlayer
+
+---------------------------------------------------------
+-- 🎨 قسم الواجهة (الشعار والنص الترحيبي)
+---------------------------------------------------------
+local function createWelcomeGUI()
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "ameerWelcomeUI"
+    screenGui.ResetOnSpawn = false
+    
+    local success = pcall(function()
+        screenGui.Parent = CoreGui
+    end)
+    if not success then
+        screenGui.Parent = player:WaitForChild("PlayerGui")
+    end
+
+    local mainFrame = Instance.new("Frame")
+    mainFrame.Size = UDim2.new(0, 350, 0, 70)
+    mainFrame.Position = UDim2.new(0.5, 0, 0.15, 0)
+    mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+    mainFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    mainFrame.BorderSizePixel = 0
+    mainFrame.Parent = screenGui
+
+    local uiCorner = Instance.new("UICorner")
+    uiCorner.CornerRadius = UDim.new(0, 8)
+    uiCorner.Parent = mainFrame
+
+    local uiStroke = Instance.new("UIStroke")
+    uiStroke.Thickness = 3
+    uiStroke.Color = Color3.fromRGB(255, 255, 255)
+    uiStroke.Parent = mainFrame
+
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new{
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 0, 0)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 0, 0))
+    }
+    gradient.Parent = uiStroke
+
+    RunService.RenderStepped:Connect(function()
+        gradient.Rotation = (gradient.Rotation + 3) % 360
+    end)
+
+    local textLabel = Instance.new("TextLabel")
+    textLabel.Size = UDim2.new(1, -10, 1, -10)
+    textLabel.Position = UDim2.new(0.5, 0, 0.5, 0)
+    textLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+    textLabel.BackgroundTransparency = 1
+    textLabel.Text = "Welcome, Please do not use secondary scripts\nIf you have any questions, please feel free to ask the editor.\nTelegram: @tw_x2"
+    textLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    textLabel.Font = Enum.Font.GothamBold
+    textLabel.TextSize = 12
+    textLabel.TextWrapped = true
+    textLabel.Parent = mainFrame
+    
+    task.delay(10, function()
+        screenGui:Destroy()
+    end)
+end
+
+createWelcomeGUI()
+
+---------------------------------------------------------
+-- 🚀 قسم سكربت الحركة
+---------------------------------------------------------
+local function getRoot()
+    return player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+end
+
+local function slowFlyTo(targetCFrame, duration)
+    local rootPart = getRoot()
+    if not rootPart then return end
+    
+    local bv = rootPart:FindFirstChild("FlyBV")
+    if not bv then
+        bv = Instance.new("BodyVelocity")
+        bv.Name = "FlyBV"
+        bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+        bv.Velocity = Vector3.new(0, 0, 0)
+        bv.Parent = rootPart
+    end
+    
+    local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Linear)
+    local tween = TweenService:Create(rootPart, tweenInfo, {CFrame = targetCFrame})
+    
+    tween:Play()
+    tween.Completed:Wait()
+end
+
+local function stopFlying()
+    local rootPart = getRoot()
+    if rootPart then
+        local bv = rootPart:FindFirstChild("FlyBV")
+        if bv then bv:Destroy() end
+    end
+end
+
+local function goToRedTowerSmooth()
+    local rootPart = getRoot()
+    if not rootPart then 
+        getgenv().IsTeleporting = false
+        return 
+    end
+
+    local blackBlock = workspace:FindFirstChild("SpawnLocation")
+
+    ---------------------------------------------------------
+    -- استخراج موقع الدرج الأحمر (أول باية وأعلى باية)
+    ---------------------------------------------------------
+    local map = workspace:FindFirstChild("Map")
+    local redFolder = map and map:FindFirstChild("Red")
+    local redLadderModel = redFolder and redFolder:FindFirstChild("Hole") and redFolder.Hole:FindFirstChild("Ladder")
+    
+    local point_RedLadderFirstStep = nil
+    local point_RedLadderTop = nil
+    
+    if redLadderModel then
+        local redLadderPart = redLadderModel:FindFirstChild("Smooth Block Model") or redLadderModel:FindFirstChildWhichIsA("BasePart")
+        if redLadderPart then
+            -- العثور على الباية الأولى (أقل ارتفاع Y)
+            local lowestY = math.huge
+            local lowestPart = nil
+            for _, part in ipairs(redLadderModel:GetDescendants()) do
+                if part:IsA("BasePart") and part.Position.Y < lowestY then
+                    lowestY = part.Position.Y
+                    lowestPart = part
+                end
+            end
+            
+            if lowestPart then
+                point_RedLadderFirstStep = CFrame.new(lowestPart.Position + Vector3.new(0, 3, 2))
+            else
+                local stepOffset = Vector3.new(0, 2, 2)
+                point_RedLadderFirstStep = CFrame.new(redLadderPart.Position + stepOffset)
+            end
+            
+            -- العثور على الباية الأخيرة (أعلى ارتفاع Y)
+            local topY = -math.huge
+            local topPart = nil
+            for _, part in ipairs(redLadderModel:GetDescendants()) do
+                if part:IsA("BasePart") and part.Position.Y > topY then
+                    topY = part.Position.Y
+                    topPart = part
+                end
+            end
+            if topPart then
+                point_RedLadderTop = CFrame.new(topPart.Position + Vector3.new(0, 3, 2))
+            else
+                point_RedLadderTop = redLadderModel:GetPivot() + Vector3.new(0, 3, 0)
+            end
+        end
+    end
+    ---------------------------------------------------------
+
+    local myTeam = player.Team and player.Team.Name or ""
+    
+    -- الإحداثيات الدقيقة المحددة للبرج الأحمر من الصورة
+    local exactRedTowerPos = Vector3.new(27.849, 68.800, 50.137) + Vector3.new(0, 3, 0)
+
+    if string.match(string.lower(myTeam), "red") then
+        slowFlyTo(CFrame.new(exactRedTowerPos), 1.5)
+        stopFlying()
+    else
+        if blackBlock then
+            slowFlyTo(blackBlock.CFrame + Vector3.new(0, 3, 0), 4)
+            task.wait(5) -- انتظار 5 ثواني عند البداية
+        end
+        
+        -- 1. التوجه إلى أول باية من الدرج الأحمر
+        if point_RedLadderFirstStep then
+            slowFlyTo(point_RedLadderFirstStep, 6)
+            
+            -- ** التوقف لمدة ثانيتين عند أول باية **
+            task.wait(2)
+            
+            -- 2. إكمال الصعود إلى أعلى الدرج
+            if point_RedLadderTop then
+                slowFlyTo(point_RedLadderTop, 0.5)
+            end
+        end
+        
+        -- 3. التوجه بدقة صارمة إلى إحداثيات البرج الأحمر المحددة في الصورة
+        slowFlyTo(CFrame.new(exactRedTowerPos), 5)
+        
+        stopFlying()
+    end
+    
+    getgenv().IsTeleporting = false
+end
+
+goToRedTowerSmooth()
+--برج الاحمر
