@@ -1,1 +1,272 @@
-https://raw.githubusercontent.com/ayhamali326a-arch/DOJ-/refs/heads/main/MCC
+-- ==========================================
+-- 0. نظام القفل الشامل لمنع اللاق والتداخل (صارم)
+-- ==========================================
+if getgenv().IsTeleporting then
+    warn("هنالك انتقال قيد التنفيذ حالياً، يرجى الانتظار حتى يكتمل!")
+    return
+end
+
+getgenv().IsTeleporting = true
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
+
+local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local rootPart = character:WaitForChild("HumanoidRootPart")
+local humanoid = character:WaitForChild("Humanoid")
+
+-- دالة إنشاء الواجهة الجديدة بالشريط الأبيض والأسود المتحرك
+local function createGradientGui(name, size, position)
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = name
+    screenGui.ResetOnSpawn = false
+    
+    local success = pcall(function()
+        screenGui.Parent = CoreGui
+    end)
+    if not success then
+        screenGui.Parent = player:WaitForChild("PlayerGui")
+    end
+
+    local mainFrame = Instance.new("Frame")
+    mainFrame.Size = size
+    mainFrame.Position = position
+    mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+    mainFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    mainFrame.BorderSizePixel = 0
+    mainFrame.Parent = screenGui
+
+    local uiCorner = Instance.new("UICorner")
+    uiCorner.CornerRadius = UDim.new(0, 8)
+    uiCorner.Parent = mainFrame
+
+    local uiStroke = Instance.new("UIStroke")
+    uiStroke.Thickness = 3
+    uiStroke.Color = Color3.fromRGB(255, 255, 255)
+    uiStroke.Parent = mainFrame
+
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new{
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 0, 0)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 0, 0))
+    }
+    gradient.Parent = uiStroke
+
+    local conn = RunService.RenderStepped:Connect(function()
+        gradient.Rotation = (gradient.Rotation + 3) % 360
+    end)
+
+    local textLabel = Instance.new("TextLabel")
+    textLabel.Size = UDim2.new(1, -10, 1, -10)
+    textLabel.Position = UDim2.new(0.5, 0, 0.5, 0)
+    textLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+    textLabel.BackgroundTransparency = 1
+    textLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    textLabel.Font = Enum.Font.GothamBold
+    textLabel.TextSize = 12
+    textLabel.TextWrapped = true
+    textLabel.RichText = true
+    textLabel.Parent = mainFrame
+
+    return screenGui, mainFrame, textLabel, conn
+end
+
+-- [1] واجهة الشعار العلوي
+local TopGui, _, TopLabel, topConn = createGradientGui("ameerWelcomeUI", UDim2.new(0, 350, 0, 70), UDim2.new(0.5, 0, 0.15, 0))
+TopLabel.Text = "Welcome, Please do not use secondary scripts\nIf you have any questions, please feel free to ask the editor.\nTelegram: @tw_x2"
+
+task.delay(10, function()
+    if topConn then topConn:Disconnect() end
+    if TopGui then TopGui:Destroy() end
+end)
+
+-- [2] واجهة العداد التنازلي
+local timerGui, timerFrame, timerLabel, timerConn = createGradientGui("TimerGui", UDim2.new(0, 450, 0, 60), UDim2.new(0.5, 0, 0.4, 0))
+timerFrame.Visible = false
+
+local function showTimer(seconds)
+    timerFrame.Visible = true
+    for i = seconds, 1, -1 do
+        timerLabel.Text = "Please wait for <font color='#FFD700'>" .. i .. "</font> seconds to get the best result"
+        task.wait(1)
+    end
+    timerFrame.Visible = false
+end
+
+-- [3] البحث عن الماب والمواقع والأدراج والأعلام
+local map = workspace:FindFirstChild("Map")
+local spawnLocation = workspace:FindFirstChild("SpawnLocation")
+
+if not map then warn("لم يتم العثور على الماب!") getgenv().IsTeleporting = false return end
+if not spawnLocation then warn("لم يتم العثور على SpawnLocation!") getgenv().IsTeleporting = false return end
+
+local redFolder = map:FindFirstChild("Red")
+local blueFolder = map:FindFirstChild("Blue")
+
+local redLadder = redFolder and redFolder:FindFirstChild("Hole") and redFolder.Hole:FindFirstChild("Ladder")
+local blueLadder = blueFolder and blueFolder:FindFirstChild("Hole") and blueFolder.Hole:FindFirstChild("Ladder")
+
+if not (redLadder and blueLadder) then warn("هناك نقص في أجزاء السلالم!") getgenv().IsTeleporting = false return end
+
+local isRedTeam = true
+if player.Team then
+	if string.match(string.lower(player.Team.Name), "red") then
+		isRedTeam = true
+	elseif string.match(string.lower(player.Team.Name), "blue") then
+		isRedTeam = false
+	end
+else
+	local redDist = (rootPart.Position - redLadder:GetPivot().Position).Magnitude
+	local blueDist = (rootPart.Position - blueLadder:GetPivot().Position).Magnitude
+	isRedTeam = (redDist < blueDist)
+end
+
+local myFolder = isRedTeam and redFolder or blueFolder
+local enemyFolder = isRedTeam and blueFolder or redFolder
+
+local myLadderModel = isRedTeam and redLadder or blueLadder
+local enemyLadderModel = isRedTeam and blueLadder or redLadder
+
+local function getFlagPart(folder)
+	local flag = folder and folder:FindFirstChild("Flag", true)
+	if flag then
+		return flag:IsA("BasePart") and flag or flag:FindFirstChildWhichIsA("BasePart", true)
+	end
+	return nil
+end
+
+local myFlagPart = getFlagPart(myFolder)
+local enemyFlagPart = getFlagPart(enemyFolder)
+
+if not enemyFlagPart then warn("لم يتم العثور على علم الخصم!") getgenv().IsTeleporting = false return end
+if not myFlagPart then warn("لم يتم العثور على علم فريقك!") getgenv().IsTeleporting = false return end
+
+local function getTopLadderCFrame(ladderModel)
+	local topY = -math.huge
+	local topPart = nil
+	for _, part in ipairs(ladderModel:GetDescendants()) do
+		if part:IsA("BasePart") and part.Position.Y > topY then
+			topY = part.Position.Y
+			topPart = part
+		end
+	end
+	if topPart then return CFrame.new(topPart.Position + Vector3.new(0, 1, 2)) end
+	return ladderModel:GetPivot()
+end
+
+local myLadderPart = myLadderModel:FindFirstChild("Smooth Block Model") or myLadderModel:FindFirstChildWhichIsA("BasePart")
+local enemyLadderPart = enemyLadderModel:FindFirstChild("Smooth Block Model") or enemyLadderModel:FindFirstChildWhichIsA("BasePart")
+if not (myLadderPart and enemyLadderPart) then getgenv().IsTeleporting = false return end
+
+local stepOffset = Vector3.new(0, -1, 2)
+local point_SpawnLoc = CFrame.new(spawnLocation.Position + Vector3.new(0, 3, 0))
+
+local point_MyLadderBottom = CFrame.new(myLadderPart.Position + stepOffset)
+local point_MyLadderTop = getTopLadderCFrame(myLadderModel)
+local point_MyFlag = CFrame.new(myFlagPart.Position)
+
+local point_EnemyLadderBottom = CFrame.new(enemyLadderPart.Position + stepOffset)
+local point_EnemyLadderTop = getTopLadderCFrame(enemyLadderModel)
+local point_EnemyFlag = CFrame.new(enemyFlagPart.Position)
+
+local speed = 25
+
+local noclipConnection
+local function startNoclip()
+	if not noclipConnection then
+		noclipConnection = RunService.Stepped:Connect(function()
+			for _, part in ipairs(character:GetDescendants()) do
+				if part:IsA("BasePart") then
+					part.CanCollide = false
+				end
+			end
+		end)
+	end
+end
+
+local function stopNoclip()
+	if noclipConnection then noclipConnection:Disconnect(); noclipConnection = nil end
+end
+
+local function flyTo(targetCFrame)
+	local distance = (rootPart.Position - targetCFrame.Position).Magnitude
+	local timeToTake = distance / speed
+	
+	local tweenInfo = TweenInfo.new(timeToTake, Enum.EasingStyle.Linear)
+	local tween = TweenService:Create(rootPart, tweenInfo, {CFrame = targetCFrame})
+	
+	tween:Play()
+	tween.Completed:Wait()
+end
+
+-- ==========================================
+-- التشغيل مع حماية pcall لضمان فك القفل دائماً
+-- ==========================================
+task.spawn(function()
+    local success, errorMessage = pcall(function()
+        rootPart.Anchored = false 
+        humanoid.PlatformStand = true
+        
+        local antiGravity = Instance.new("BodyVelocity")
+        antiGravity.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+        antiGravity.Velocity = Vector3.new(0, 0, 0)
+        antiGravity.Parent = rootPart
+        
+        startNoclip()
+        
+        flyTo(point_MyLadderBottom)
+        flyTo(point_SpawnLoc)
+        
+        showTimer(5)
+        
+        flyTo(point_EnemyLadderBottom)
+        task.wait(1)
+        
+        flyTo(point_EnemyLadderTop)
+        task.wait(1)
+        
+        flyTo(point_EnemyFlag)
+        
+        antiGravity.Parent = nil
+        humanoid.PlatformStand = false
+        stopNoclip()
+        
+        task.wait(2)
+        
+        rootPart.Anchored = false
+        humanoid.PlatformStand = true
+        antiGravity.Parent = rootPart
+        startNoclip()
+        
+        flyTo(point_SpawnLoc)
+        
+        showTimer(10)
+        
+        flyTo(point_MyLadderBottom)
+        task.wait(1)
+        
+        flyTo(point_MyLadderTop)
+        task.wait(1)
+        
+        flyTo(point_MyFlag)
+        
+        stopNoclip()
+        antiGravity:Destroy()
+        humanoid.PlatformStand = false
+        
+        print("Contact on Telegram: @tw_x2")
+    end)
+
+    if not success then
+        warn("توقف السكربت بسبب: " .. tostring(errorMessage))
+    end
+    
+    -- يتم فك القفل هنا بشكل مؤكد بنسبة 100%
+    getgenv().IsTeleporting = false 
+end)
+
+--[سرقة علم العدو]
