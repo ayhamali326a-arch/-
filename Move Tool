@@ -1,0 +1,153 @@
+-- =====================================================================
+-- [ Advanced Bypass & Undetected Movement System - Ultimate ]
+-- تم استبدال الشعار بالشعار الجديد (9 ثواني) + تعديل مسافة تباطؤ الدرج لـ 35
+-- =====================================================================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
+
+local player = Players.LocalPlayer
+local CAT_IMAGE_ID = "rbxassetid://10511855986"
+
+-- ==========================================
+-- 1. الشعار الترحيبي الجديد (من السكربت الثاني - 9 ثواني)
+-- ==========================================
+local function createWelcomeGUI()
+    local welcomeGui = Instance.new("ScreenGui")
+    welcomeGui.Name = "ameerWelcomeUI"
+    welcomeGui.ResetOnSpawn = false
+    local success = pcall(function() welcomeGui.Parent = CoreGui end)
+    if not success then welcomeGui.Parent = player:WaitForChild("PlayerGui") end
+
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(0, 350, 0, 70) 
+    frame.Position = UDim2.new(0.5, 0, 0.15, 0) 
+    frame.AnchorPoint = Vector2.new(0.5, 0.5)
+    frame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    frame.BorderSizePixel = 0
+    frame.Parent = welcomeGui
+
+    local uiCorner = Instance.new("UICorner")
+    uiCorner.CornerRadius = UDim.new(0, 8)
+    uiCorner.Parent = frame
+
+    local uiStroke = Instance.new("UIStroke")
+    uiStroke.Thickness = 3
+    uiStroke.Color = Color3.fromRGB(255, 255, 255)
+    uiStroke.Parent = frame
+
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new{
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 0, 0)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 0, 0))
+    }
+    gradient.Parent = uiStroke
+
+    local connection
+    connection = RunService.RenderStepped:Connect(function()
+        if gradient and gradient.Parent then
+            gradient.Rotation = (gradient.Rotation + 3) % 360
+        else
+            if connection then connection:Disconnect() end
+        end
+    end)
+
+    local textLabel = Instance.new("TextLabel")
+    textLabel.Size = UDim2.new(1, -10, 1, -10)
+    textLabel.Position = UDim2.new(0.5, 0, 0.5, 0)
+    textLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+    textLabel.BackgroundTransparency = 1
+    textLabel.Text = "Welcome, Please do not use secondary scripts\nIf you have any questions, please feel free to ask the editor.\nTelegram: @tw_x2"
+    textLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    textLabel.Font = Enum.Font.GothamBold
+    textLabel.TextSize = 12
+    textLabel.TextWrapped = true
+    textLabel.Parent = frame
+    
+    task.delay(9, function()
+        if connection then connection:Disconnect() end
+        if welcomeGui then welcomeGui:Destroy() end
+    end)
+end
+pcall(createWelcomeGUI)
+
+-- ==========================================
+-- 2. العلامة البصرية (الدائرة الحمراء + صورة دائرية)
+-- ==========================================
+local function createTargetMarker(pos)
+    local oldMarker = workspace:FindFirstChild("ameerCatMarker")
+    if oldMarker then oldMarker:Destroy() end
+    local marker = Instance.new("Part", workspace)
+    marker.Name = "ameerCatMarker"; marker.Size = Vector3.new(5, 0.2, 5); marker.Position = pos + Vector3.new(0, 0.1, 0)
+    marker.Color = Color3.fromRGB(255, 0, 0); marker.Material = Enum.Material.Neon; marker.Anchored = true; marker.CanCollide = false; marker.Transparency = 0.4
+    Instance.new("CylinderMesh", marker)
+    local surfaceGui = Instance.new("SurfaceGui", marker); surfaceGui.Face = Enum.NormalId.Top; surfaceGui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud; surfaceGui.PixelsPerStud = 50
+    local imageLabel = Instance.new("ImageLabel", surfaceGui); imageLabel.Size = UDim2.new(1, 0, 1, 0); imageLabel.BackgroundTransparency = 1; imageLabel.Image = CAT_IMAGE_ID
+    Instance.new("UICorner", imageLabel).CornerRadius = UDim.new(1, 0)
+    task.delay(8, function() if marker then marker:Destroy() end end)
+end
+
+-- ==========================================
+-- 3. نظام الطيران (مع تعديل الدرج لـ 35)
+-- ==========================================
+local ladderParts = {}
+task.spawn(function()
+    local map = workspace:FindFirstChild("Map")
+    if map then for _, obj in pairs(map:GetDescendants()) do if obj:IsA("BasePart") and obj.Name == "Smooth Block Model" then table.insert(ladderParts, obj) end end end
+end)
+
+local function isNearLadder(pos)
+    for _, part in ipairs(ladderParts) do if (part.Position - pos).Magnitude <= 35 then return true end end
+    return false
+end
+
+local flying = false
+local flyLoop, bv, bg
+
+local function stopFlying()
+    flying = false
+    if bv then bv:Destroy(); bv = nil end
+    if bg then bg:Destroy(); bg = nil end
+    if flyLoop then flyLoop:Disconnect(); flyLoop = nil end
+    getgenv().IsTeleporting = false -- إيقاف القفل عند الانتهاء
+end
+
+getfenv().flyToTarget = function(targetPos)
+    if getgenv().IsTeleporting then
+        warn("هنالك انتقال قيد التنفيذ حالياً، يرجى الانتظار حتى يكتمل!")
+        return
+    end
+    getgenv().IsTeleporting = true -- تشغيل القفل
+
+    local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+    if not root then getgenv().IsTeleporting = false return end
+    stopFlying()
+    createTargetMarker(targetPos)
+    local safeTarget = targetPos + Vector3.new(0, 3.5, 0)
+    flying = true
+    bv = Instance.new("BodyVelocity", root); bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+    bg = Instance.new("BodyGyro", root); bg.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+    
+    flyLoop = RunService.Heartbeat:Connect(function()
+        if not flying or not root.Parent then stopFlying() return end
+        if (safeTarget - root.Position).Magnitude < 3 then stopFlying() return end
+        bv.Velocity = (safeTarget - root.Position).Unit * (isNearLadder(root.Position) and 15 or 50)
+        bg.CFrame = CFrame.new(root.Position, safeTarget)
+    end)
+end
+
+-- ==========================================
+-- 4. الأداة
+-- ==========================================
+local function maintainTool()
+    if not player.Backpack:FindFirstChild("Move_ameer") and not (player.Character and player.Character:FindFirstChild("Move_ameer")) then
+        local tool = Instance.new("Tool")
+        tool.Name = "Move_ameer"; tool.RequiresHandle = false; tool.TextureId = CAT_IMAGE_ID; tool.Parent = player.Backpack
+        tool.Equipped:Connect(function(mouse) mouse.Button1Down:Connect(function() if mouse.Hit then flyToTarget(mouse.Hit.Position) end end) end)
+        tool.Unequipped:Connect(stopFlying)
+    end
+end
+
+task.spawn(function() while task.wait(1.5) do pcall(maintainTool) end end)
+--اداة تنقل
